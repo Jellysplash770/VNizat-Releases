@@ -1,0 +1,42 @@
+name: Rename legacy release branding to VNizat
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/rename-legacy-releases.yml']
+permissions:
+  contents: write
+concurrency:
+  group: rename-release-branding
+  cancel-in-progress: false
+jobs:
+  rename:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Rename release titles and APK assets without changing tags or binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$REPO" = "Jellysplash770/VNizat-Releases"
+          gh api --paginate "repos/$REPO/releases?per_page=100" | jq -s 'add' > "$RUNNER_TEMP/releases.json"
+          jq -e 'type == "array" and length > 0' "$RUNNER_TEMP/releases.json" >/dev/null
+          jq -e 'all(.[]; ([.assets[] | select(.name | test("^gnit?zat\\.apk$"; "i"))] | length) <= 1 and (if any(.assets[]; .name == "VNizat.apk") then all(.assets[]; (.name | test("^gnit?zat\\.apk$"; "i") | not)) else true end))' "$RUNNER_TEMP/releases.json" >/dev/null
+          while IFS= read -r release; do
+            id="$(jq -r '.id' <<< "$release")"
+            old_title="$(jq -r '.name // ""' <<< "$release")"
+            new_title="$(jq -r '(.name // "") | sub("^gnit?zat"; "VNizat"; "i")' <<< "$release")"
+            if [ "$old_title" != "$new_title" ]; then
+              gh api --method PATCH "repos/$REPO/releases/$id" -f name="$new_title" --jq '.name' | grep -Fx "$new_title"
+            fi
+            while IFS= read -r asset; do
+              asset_id="$(jq -r '.id' <<< "$asset")"
+              gh api --method PATCH "repos/$REPO/releases/assets/$asset_id" -f name="VNizat.apk" --jq '.name' | grep -Fx "VNizat.apk"
+            done < <(jq -c '.assets[] | select(.name | test("^gnit?zat\\.apk$"; "i"))' <<< "$release")
+          done < <(jq -c '.[]' "$RUNNER_TEMP/releases.json")
+          gh api --paginate "repos/$REPO/releases?per_page=100" | jq -s 'add' > "$RUNNER_TEMP/verified.json"
+          jq -e 'all(.[]; ((.name // "") | test("^gnit?zat"; "i") | not) and all(.assets[]; (.name | test("^gnit?zat\\.apk$"; "i") | not)))' "$RUNNER_TEMP/verified.json" >/dev/null
+          echo "Verified: no legacy release titles or APK names remain."
