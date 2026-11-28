@@ -28,7 +28,7 @@ jobs:
           while IFS= read -r release; do
             id="$(jq -r '.id' <<< "$release")"
             old_title="$(jq -r '.name // ""' <<< "$release")"
-            new_title="$(jq -r '(.name // "") | sub("^gnit?zat"; "VNizat"; "i")' <<< "$release")"
+            new_title="$(jq -r '(.name // "") as $name | if $name == "" then (.tag_name | sub("^[vV]"; "") | "VNizat " + .) elif ($name | test("^[vV]?[0-9]+([.][0-9]+)+$")) then ($name | sub("^[vV]"; "") | "VNizat " + .) else ($name | sub("^gnit?zat"; "VNizat"; "i")) end' <<< "$release")"
             if [ "$old_title" != "$new_title" ]; then
               gh api --method PATCH "repos/$REPO/releases/$id" -f name="$new_title" --jq '.name' | grep -Fx "$new_title"
             fi
@@ -38,5 +38,5 @@ jobs:
             done < <(jq -c '.assets[] | select(.name | test("^gnit?zat\\.apk$"; "i"))' <<< "$release")
           done < <(jq -c '.[]' "$RUNNER_TEMP/releases.json")
           gh api --paginate "repos/$REPO/releases?per_page=100" | jq -s 'add' > "$RUNNER_TEMP/verified.json"
-          jq -e 'all(.[]; ((.name // "") | test("^gnit?zat"; "i") | not) and all(.assets[]; (.name | test("^gnit?zat\\.apk$"; "i") | not)))' "$RUNNER_TEMP/verified.json" >/dev/null
+          jq -e 'all(.[]; ((.name // "") | test("^gnit?zat|^[vV]?[0-9]+([.][0-9]+)+$|^$"; "i") | not) and all(.assets[]; (.name | test("^gnit?zat\\.apk$"; "i") | not)))' "$RUNNER_TEMP/verified.json" >/dev/null
           echo "Verified: no legacy release titles or APK names remain."
